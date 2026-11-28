@@ -1,0 +1,17 @@
+{
+  "config": {
+    "step": {
+      "pick_implementation": { "title": "Anmeldedaten auswählen" }
+    },
+    "abort": {
+      "already_configured": "Dieses Withings-Konto ist bereits eingerichtet.",
+      "missing_credentials": "Es fehlen Anmeldedaten. Trage Client-ID und Secret deiner Withings-Entwickler-App ein.",
+      "authorize_url_timeout": "Zeitüberschreitung beim Erzeugen der Anmeldeadresse.",
+      "oauth_error": "Withings hat ungültige Daten zurückgegeben."
+    },
+    "create_entry": { "default": "Erfolgreich bei Withings angemeldet." }
+  },
+  "application_credentials": {
+    "description": "Client-ID und Secret einer Withings-Entwickler-App (developer.withings.com). Als Weiterleitungsadresse muss dort https://my.home-assistant.io/redirect/oauth eingetragen sein."
+  }
+}
