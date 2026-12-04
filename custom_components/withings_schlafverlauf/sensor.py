@@ -11,13 +11,13 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfMass, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .auswertung import MATTE, UHR
+from .auswertung import MATTE, UHR, koerper_trend
 from .coordinator import SchlafCoordinator
 
 
@@ -34,6 +34,7 @@ async def async_setup_entry(
             TagesSensor(c, entry, "spo2", "blutsauerstoff_heute", "Withings Blutsauerstoff heute", PERCENTAGE, "mdi:water-percent"),
             TagesSensor(c, entry, "hrv", "hrv_heute", "Withings HRV heute", UnitOfTime.MILLISECONDS, "mdi:heart-flash"),
             SchritteSensor(c, entry),
+            KoerperSensor(c, entry),
         ]
     )
 
@@ -169,3 +170,49 @@ class SchritteSensor(_TagBasis):
     def extra_state_attributes(self) -> dict[str, Any]:
         tag = self._tag()
         return {"stunden": tag["schritte"]["stunden"]} if tag else {}
+
+
+class KoerperSensor(CoordinatorEntity[SchlafCoordinator], SensorEntity):
+    """Letzte Wiegung (Gewicht); alle Körperwerte, 30-Tage-Veränderung und Verlauf in den Attributen."""
+
+    _attr_icon = "mdi:scale-bathroom"
+    _attr_device_class = SensorDeviceClass.WEIGHT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfMass.KILOGRAMS
+    _attr_suggested_display_precision = 1
+    _unrecorded_attributes = frozenset({"verlauf", "trend_30_tage"})
+
+    def __init__(self, coordinator: SchlafCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_name = "Withings Körper"
+        self._attr_unique_id = f"{entry.unique_id}_koerper"
+
+    def _verlauf(self) -> list[dict[str, Any]]:
+        return (self.coordinator.data or {}).get("koerper") or []
+
+    def _letzte(self, name: str) -> dict[str, Any] | None:
+        mit = [m for m in self._verlauf() if name in m]
+        return mit[-1] if mit else None
+
+    @property
+    def native_value(self) -> float | None:
+        m = self._letzte("gewicht")
+        return m["gewicht"] if m else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        verlauf = self._verlauf()
+        if not verlauf:
+            return {}
+        attribute: dict[str, Any] = {}
+        for name in ("gewicht", "fett", "fettanteil", "muskeln", "knochen", "wasser", "fettfrei"):
+            m = self._letzte(name)
+            if m:
+                attribute[name] = m[name]
+        letzte = self._letzte("gewicht") or verlauf[-1]
+        attribute["zeit"] = _iso(letzte["zeit"])
+        attribute["trend_30_tage"] = koerper_trend(verlauf, int(dt_util.utcnow().timestamp()))
+        attribute["verlauf"] = [
+            [m["zeit"], m.get("gewicht"), m.get("fett"), m.get("muskeln")] for m in verlauf
+        ]
+        return attribute

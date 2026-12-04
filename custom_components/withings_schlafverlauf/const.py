@@ -7,7 +7,20 @@ TOKEN_URL = "https://wbsapi.withings.net/v2/oauth2"
 SLEEP_URL = "https://wbsapi.withings.net/v2/sleep"
 MEASURE_URL = "https://wbsapi.withings.net/v2/measure"
 
-SCOPE = "user.activity"
+SCOPE = "user.activity,user.metrics"
+
+# Körpermessungen der Waage (Measure - Getmeas, Feld "type")
+KOERPER_TYPEN = {
+    1: "gewicht",
+    5: "fettfrei",
+    6: "fettanteil",
+    8: "fett",
+    76: "muskeln",
+    77: "wasser",
+    88: "knochen",
+}
+# So weit zurück werden Wiegungen geladen (Tage)
+KOERPER_TAGE = 400
 
 # Withings-Schlafphasen (Sleep v2 - Get, Feld "state")
 PHASEN = {0: "wach", 1: "leicht", 2: "tief", 3: "rem", 4: "manuell", 5: "unbekannt"}

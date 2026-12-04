@@ -1,15 +1,25 @@
 {
   "config": {
     "step": {
-      "pick_implementation": { "title": "Anmeldedaten auswählen" }
+      "pick_implementation": {
+        "title": "Anmeldedaten auswählen"
+      },
+      "reauth_confirm": {
+        "title": "Neu bei Withings anmelden",
+        "description": "Für die Waagendaten (Gewicht, Fett, Muskeln) braucht die Integration eine zusätzliche Berechtigung. Melde dich einmal neu bei Withings an und bestätige den Zugriff."
+      }
     },
     "abort": {
       "already_configured": "Dieses Withings-Konto ist bereits eingerichtet.",
       "missing_credentials": "Es fehlen Anmeldedaten. Trage Client-ID und Secret deiner Withings-Entwickler-App ein.",
       "authorize_url_timeout": "Zeitüberschreitung beim Erzeugen der Anmeldeadresse.",
-      "oauth_error": "Withings hat ungültige Daten zurückgegeben."
+      "oauth_error": "Withings hat ungültige Daten zurückgegeben.",
+      "reauth_successful": "Anmeldung erneuert.",
+      "wrong_account": "Das ist ein anderes Withings-Konto als bisher."
     },
-    "create_entry": { "default": "Erfolgreich bei Withings angemeldet." }
+    "create_entry": {
+      "default": "Erfolgreich bei Withings angemeldet."
+    }
   },
   "application_credentials": {
     "description": "Client-ID und Secret einer Withings-Entwickler-App (developer.withings.com). Als Weiterleitungsadresse muss dort https://my.home-assistant.io/redirect/oauth eingetragen sein."

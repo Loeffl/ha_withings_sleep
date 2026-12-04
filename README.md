@@ -15,6 +15,14 @@ Home-Assistant-Integration, die Daten von Withings holt, die die offizielle Inte
 - `sensor.withings_hrv_heute`: letzte HRV-Messung (RMSSD) und Verlauf
 - `sensor.withings_schritte_pro_stunde`: Schritte heute, je Stunde in den Attributen
 
+**Körperwerte der Waage** (seit 0.3.0):
+- `sensor.withings_korper`: letztes Gewicht
+- Attribute: letzte Werte für Gewicht, Fett (kg), Fettanteil, Muskeln, Knochen, Wasser,
+  fettfreie Masse, Zeit der Wiegung, `trend_30_tage` (Veränderung gegenüber der letzten
+  Wiegung vor 30 Tagen) und `verlauf` (alle Wiegungen der letzten 400 Tage)
+- Braucht die Berechtigung `user.metrics`. Nach dem Update von 0.2.0 fragt HA einmal nach einer
+  neuen Anmeldung bei Withings.
+
 Abruf alle 15 Minuten. Die langen Listen werden nicht in die HA-Datenbank geschrieben.
 
 Einrichtung: Withings-Entwickler-App mit Weiterleitungsadresse

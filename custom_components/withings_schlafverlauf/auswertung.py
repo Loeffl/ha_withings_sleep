@@ -185,3 +185,54 @@ def tageswerte(aktivitaeten: Iterable[dict[str, Any]], datum: str) -> dict[str, 
             "maximal": minuten(wahl.get("hr_zone_3")),
         },
     }
+
+
+def koerper_messungen(
+    gruppen: Iterable[dict[str, Any]], typen: dict[int, str]
+) -> dict[int, dict[str, Any]]:
+    """Wiegungen {grpid: {zeit, gewicht, fett, ...}} aus Getmeas (nur echte Messungen)."""
+    ergebnis: dict[int, dict[str, Any]] = {}
+    for gruppe in gruppen:
+        if _int(gruppe.get("category")) != 1:
+            continue
+        werte: dict[str, Any] = {}
+        for m in gruppe.get("measures", []):
+            name = typen.get(_int(m.get("type")))
+            if name is None:
+                continue
+            try:
+                werte[name] = round(float(m["value"]) * 10 ** int(m["unit"]), 2)
+            except (KeyError, TypeError, ValueError):
+                continue
+        if werte:
+            werte["zeit"] = int(gruppe["date"])
+            ergebnis[int(gruppe["grpid"])] = werte
+    return ergebnis
+
+
+def koerper_verlauf(messungen: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Wiegungen nach Zeit sortiert; Gruppen derselben Minute zusammengeführt."""
+    zusammen: dict[int, dict[str, Any]] = {}
+    for m in sorted(messungen.values(), key=lambda x: x["zeit"]):
+        schluessel = m["zeit"] - m["zeit"] % 60
+        zusammen.setdefault(schluessel, {}).update(m)
+    return [zusammen[k] for k in sorted(zusammen)]
+
+
+def koerper_trend(
+    verlauf: list[dict[str, Any]], jetzt: int, tage: int = 30
+) -> dict[str, Any]:
+    """Veränderung je Wert: neueste Wiegung minus letzte Wiegung vor `tage` Tagen."""
+    if not verlauf:
+        return {}
+    grenze = jetzt - tage * 86400
+    ergebnis: dict[str, Any] = {}
+    for name in ("gewicht", "fett", "fettanteil", "muskeln", "knochen", "wasser", "fettfrei"):
+        mit = [m for m in verlauf if name in m]
+        if not mit:
+            continue
+        vorher = [m for m in mit if m["zeit"] <= grenze]
+        if not vorher:
+            continue
+        ergebnis[name] = round(mit[-1][name] - vorher[-1][name], 2)
+    return ergebnis

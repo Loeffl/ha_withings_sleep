@@ -15,11 +15,20 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .auswertung import nacht_auswerten, neueste_naechte, tagesverlauf, tageswerte
+from .auswertung import (
+    koerper_messungen,
+    koerper_verlauf,
+    nacht_auswerten,
+    neueste_naechte,
+    tagesverlauf,
+    tageswerte,
+)
 from .const import (
     ACTIVITY_FIELDS,
     DOMAIN,
     INTRADAY_FIELDS,
+    KOERPER_TAGE,
+    KOERPER_TYPEN,
     MEASURE_URL,
     NIGHT_FIELDS,
     SLEEP_URL,
@@ -49,6 +58,9 @@ class SchlafCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Merkt sich je Gerät die zuletzt ausgewertete Nacht (spart Abfragen)
         self._naechte: dict[str, dict[str, Any]] = {}
         self._nacht_kennung: dict[str, tuple] = {}
+        # Wiegungen der Waage; nach dem ersten Abruf nur noch Neues holen
+        self._koerper: dict[int, dict[str, Any]] = {}
+        self._koerper_stand: int | None = None
 
     async def _api(self, url: str, action: str, params: dict[str, Any]) -> dict[str, Any]:
         await self._session.async_ensure_token_valid()
@@ -121,6 +133,37 @@ class SchlafCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         tag["datum"] = datum
         return tag
 
+    def hat_waagen_recht(self) -> bool:
+        """Wurde die Anmeldung schon mit Zugriff auf die Waage (user.metrics) erteilt?"""
+        return "user.metrics" in str(self._session.token.get("scope", ""))
+
+    async def _koerper_laden(self) -> None:
+        """Wiegungen der letzten KOERPER_TAGE Tage, danach nur Änderungen seit dem letzten Abruf."""
+        jetzt = int(time.time())
+        if self._koerper_stand is None:
+            zeitraum = {"startdate": jetzt - KOERPER_TAGE * 86400, "enddate": jetzt}
+        else:
+            zeitraum = {"lastupdate": self._koerper_stand - 600}
+        offset = None
+        for _ in range(20):  # Withings liefert seitenweise ("more"/"offset")
+            params: dict[str, Any] = {
+                "meastypes": ",".join(str(t) for t in KOERPER_TYPEN),
+                "category": 1,
+                **zeitraum,
+            }
+            if offset is not None:
+                params["offset"] = offset
+            antwort = await self._api(MEASURE_URL, "getmeas", params)
+            self._koerper.update(
+                koerper_messungen(antwort.get("measuregrps", []), KOERPER_TYPEN)
+            )
+            if not antwort.get("more"):
+                break
+            offset = antwort.get("offset")
+        grenze = jetzt - KOERPER_TAGE * 86400
+        self._koerper = {k: v for k, v in self._koerper.items() if v["zeit"] >= grenze}
+        self._koerper_stand = jetzt
+
     async def _async_update_data(self) -> dict[str, Any]:
         alt = self.data or {}
         fehler: list[str] = []
@@ -136,9 +179,17 @@ class SchlafCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             fehler.append(str(err))
             tag = alt.get("tag")
 
+        koerper = alt.get("koerper")
+        if self.hat_waagen_recht():
+            try:
+                await self._koerper_laden()
+                koerper = koerper_verlauf(self._koerper)
+            except UpdateFailed as err:
+                fehler.append(str(err))
+
         if fehler and not self._naechte and not tag:
             raise UpdateFailed("; ".join(fehler))
         for meldung in fehler:
             _LOGGER.warning("Withings: %s", meldung)
 
-        return {"naechte": dict(self._naechte), "tag": tag}
+        return {"naechte": dict(self._naechte), "tag": tag, "koerper": koerper}
