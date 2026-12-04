@@ -1,0 +1,187 @@
+"""Auswertung der Withings-Antworten (ohne Home-Assistant-Abhängigkeiten, damit testbar)."""
+
+from __future__ import annotations
+
+from datetime import datetime, tzinfo
+from typing import Any, Iterable
+
+from .const import PHASEN, RASTER_S, TRACKER_MODEL_IDS
+
+MATTE = "matte"
+UHR = "uhr"
+
+
+def _int(wert: Any) -> int | None:
+    try:
+        return int(wert)
+    except (TypeError, ValueError):
+        return None
+
+
+def geraet_art(eintrag: dict[str, Any]) -> str:
+    """Uhr oder Matte – nach model_id, sonst nach model (16 = Tracker, 32 = Matte)."""
+    model_id = _int(eintrag.get("model_id"))
+    if model_id is not None:
+        return UHR if model_id in TRACKER_MODEL_IDS else MATTE
+    return UHR if _int(eintrag.get("model")) == 16 else MATTE
+
+
+def neueste_naechte(zusammenfassungen: Iterable[dict[str, Any]]) -> dict[str, dict]:
+    """Je Gerät (Matte/Uhr) die zuletzt beendete Nacht."""
+    ergebnis: dict[str, dict] = {}
+    for nacht in zusammenfassungen:
+        art = geraet_art(nacht)
+        if art not in ergebnis or int(nacht["enddate"]) > int(ergebnis[art]["enddate"]):
+            ergebnis[art] = nacht
+    return ergebnis
+
+
+def _verdichten(
+    punkte: dict[int, float], modus: str = "mittel", raster: int = RASTER_S
+) -> list[list[int | float]]:
+    """Messpunkte {Zeit: Wert} auf ein festes Zeitraster verdichten (Mittel oder Summe)."""
+    toepfe: dict[int, list[float]] = {}
+    for ts, wert in punkte.items():
+        if wert is None:
+            continue
+        toepfe.setdefault(ts - ts % raster, []).append(float(wert))
+    ergebnis: list[list[int | float]] = []
+    for ts in sorted(toepfe):
+        werte = toepfe[ts]
+        zahl = sum(werte) if modus == "summe" else sum(werte) / len(werte)
+        ergebnis.append([ts, round(zahl, 1)])
+    return ergebnis
+
+
+def _messpunkte(eintraege: Iterable[dict[str, Any]], feld: str) -> dict[int, float]:
+    """Sammelt {Zeit: Wert} eines Feldes aus allen Abschnitten."""
+    punkte: dict[int, float] = {}
+    for eintrag in eintraege:
+        werte = eintrag.get(feld)
+        if isinstance(werte, dict):
+            for ts, wert in werte.items():
+                ts_int = _int(ts)
+                if ts_int is not None and wert is not None:
+                    punkte[ts_int] = wert
+    return punkte
+
+
+def nacht_auswerten(
+    nacht: dict[str, Any], verlauf: Iterable[dict[str, Any]], start: int, ende: int
+) -> dict[str, Any]:
+    """Abschnitte, Minuten je Phase und Kurven einer Nacht für ein Gerät."""
+    art = geraet_art(nacht)
+    eigene = [
+        s
+        for s in verlauf
+        if (s.get("model_id") is None and s.get("model") is None) or geraet_art(s) == art
+    ]
+    segmente = []
+    minuten: dict[str, int] = {}
+    for s in sorted(eigene, key=lambda s: int(s["startdate"])):
+        phase = PHASEN.get(_int(s.get("state")), "unbekannt")
+        von, bis = int(s["startdate"]), int(s["enddate"])
+        segmente.append({"von": von, "bis": bis, "phase": phase})
+        minuten[phase] = minuten.get(phase, 0) + round((bis - von) / 60)
+
+    daten = nacht.get("data") or {}
+    return {
+        "geraet": art,
+        "model_id": _int(nacht.get("model_id")),
+        "start": start,
+        "ende": ende,
+        "segmente": segmente,
+        "minuten": minuten,
+        "schlafwert": daten.get("sleep_score"),
+        "zusammenfassung": daten,
+        "puls": _verdichten(_messpunkte(eigene, "hr")),
+        "atmung": _verdichten(_messpunkte(eigene, "rr")),
+        "schnarchen": _verdichten(_messpunkte(eigene, "snoring"), "summe"),
+        "hrv": _verdichten(_messpunkte(eigene, "rmssd")),
+    }
+
+
+def tagesverlauf(serie: dict[str, Any], zeitzone: tzinfo) -> dict[str, Any]:
+    """Tagesverlauf aus Getintradayactivity: Puls, SpO2, HRV, Schritte pro Stunde."""
+    puls: dict[int, float] = {}
+    spo2: dict[int, float] = {}
+    hrv: dict[int, float] = {}
+    schritte_stunde: dict[int, int] = {}
+    for ts, eintrag in (serie or {}).items():
+        ts_int = _int(ts)
+        if ts_int is None or not isinstance(eintrag, dict):
+            continue
+        if eintrag.get("heart_rate"):
+            puls[ts_int] = eintrag["heart_rate"]
+        if eintrag.get("spo2_auto"):
+            spo2[ts_int] = eintrag["spo2_auto"]
+        if eintrag.get("rmssd"):
+            hrv[ts_int] = eintrag["rmssd"]
+        if eintrag.get("steps"):
+            lokal = datetime.fromtimestamp(ts_int, tz=zeitzone)
+            stunde = int(lokal.replace(minute=0, second=0, microsecond=0).timestamp())
+            schritte_stunde[stunde] = schritte_stunde.get(stunde, 0) + int(eintrag["steps"])
+
+    def letzter(punkte: dict[int, float]) -> tuple[int | None, float | None]:
+        if not punkte:
+            return None, None
+        ts = max(punkte)
+        return ts, punkte[ts]
+
+    def kennzahlen(punkte: dict[int, float]) -> dict[str, Any]:
+        werte = list(punkte.values())
+        if not werte:
+            return {"min": None, "max": None, "mittel": None}
+        return {
+            "min": min(werte),
+            "max": max(werte),
+            "mittel": round(sum(werte) / len(werte), 1),
+        }
+
+    return {
+        "puls": {
+            "letzter": letzter(puls),
+            "verlauf": _verdichten(puls),
+            **kennzahlen(puls),
+        },
+        "spo2": {
+            "letzter": letzter(spo2),
+            "verlauf": [[ts, spo2[ts]] for ts in sorted(spo2)],
+            **kennzahlen(spo2),
+        },
+        "hrv": {
+            "letzter": letzter(hrv),
+            "verlauf": _verdichten(hrv),
+            **kennzahlen(hrv),
+        },
+        "schritte": {
+            "summe": sum(schritte_stunde.values()),
+            "stunden": [[ts, schritte_stunde[ts]] for ts in sorted(schritte_stunde)],
+        },
+    }
+
+
+def tageswerte(aktivitaeten: Iterable[dict[str, Any]], datum: str) -> dict[str, Any]:
+    """Puls-Tageswerte und Pulszonen aus Getactivity für ein Datum (JJJJ-MM-TT)."""
+    passende = [a for a in aktivitaeten if a.get("date") == datum]
+    # Bevorzugt den Eintrag, der Pulswerte hat (die Uhr)
+    mit_puls = [a for a in passende if a.get("hr_average")]
+    wahl = (mit_puls or passende or [None])[0]
+    if not wahl:
+        return {}
+
+    def minuten(sekunden: Any) -> int | None:
+        wert = _int(sekunden)
+        return None if wert is None else round(wert / 60)
+
+    return {
+        "puls_mittel": wahl.get("hr_average"),
+        "puls_min": wahl.get("hr_min"),
+        "puls_max": wahl.get("hr_max"),
+        "zonen_min": {
+            "leicht": minuten(wahl.get("hr_zone_0")),
+            "mittel": minuten(wahl.get("hr_zone_1")),
+            "hoch": minuten(wahl.get("hr_zone_2")),
+            "maximal": minuten(wahl.get("hr_zone_3")),
+        },
+    }
