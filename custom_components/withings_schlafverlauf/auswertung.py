@@ -9,6 +9,7 @@ from .const import PHASEN, RASTER_S, TRACKER_MODEL_IDS
 
 MATTE = "matte"
 UHR = "uhr"
+UHR_NAMEN = ("scanwatch", "steel", "move", "pulse", "activit")
 
 
 def _int(wert: Any) -> int | None:
@@ -23,7 +24,12 @@ def geraet_art(eintrag: dict[str, Any]) -> str:
     model_id = _int(eintrag.get("model_id"))
     if model_id is not None:
         return UHR if model_id in TRACKER_MODEL_IDS else MATTE
-    return UHR if _int(eintrag.get("model")) == 16 else MATTE
+    model = eintrag.get("model")
+    if isinstance(model, str) and _int(model) is None:
+        # In der get-Antwort steht der Gerätename als Text (z. B. "ScanWatch 2")
+        name = model.lower()
+        return UHR if any(t in name for t in UHR_NAMEN) else MATTE
+    return UHR if _int(model) == 16 else MATTE
 
 
 def neueste_naechte(zusammenfassungen: Iterable[dict[str, Any]]) -> dict[str, dict]:

@@ -88,6 +88,16 @@ class SchlafCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "getsummary",
             {"lastupdate": jetzt - 3 * 86400, "data_fields": SUMMARY_FIELDS},
         )
+        for z in zusammenfassung.get("series", []):
+            _LOGGER.debug(
+                "getsummary: model=%r model_id=%r start=%s ende=%s modified=%s felder=%s",
+                z.get("model"),
+                z.get("model_id"),
+                z.get("startdate"),
+                z.get("enddate"),
+                z.get("modified"),
+                sorted((z.get("data") or {}).keys()),
+            )
         for art, nacht in neueste_naechte(zusammenfassung.get("series", [])).items():
             kennung = (nacht.get("startdate"), nacht.get("enddate"), nacht.get("modified"))
             if self._nacht_kennung.get(art) == kennung:
@@ -103,8 +113,44 @@ class SchlafCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             serie = verlauf.get("series", [])
             if isinstance(serie, dict):
                 serie = list(serie.values())
-            self._naechte[art] = nacht_auswerten(nacht, serie, start, ende)
-            self._nacht_kennung[art] = kennung
+            self._get_protokollieren(art, start, ende, serie)
+            ausgewertet = nacht_auswerten(nacht, serie, start, ende)
+            self._naechte[art] = ausgewertet
+            # Ohne Abschnitte beim nächsten Abruf erneut fragen: Withings rechnet
+            # die Details mancher Geräte erst nach dem Sync nach.
+            if ausgewertet["segmente"]:
+                self._nacht_kennung[art] = kennung
+
+    @staticmethod
+    def _get_protokollieren(art: str, start: int, ende: int, serie: list) -> None:
+        """Debug: welche Geräte und Felder liefert Sleep v2 get für diese Nacht."""
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
+        gruppen: dict[tuple, dict[str, Any]] = {}
+        for s in serie:
+            schluessel = (s.get("model"), s.get("model_id"))
+            g = gruppen.setdefault(
+                schluessel, {"anzahl": 0, "von": None, "bis": None, "felder": set()}
+            )
+            g["anzahl"] += 1
+            von, bis = s.get("startdate"), s.get("enddate")
+            if von is not None and (g["von"] is None or int(von) < g["von"]):
+                g["von"] = int(von)
+            if bis is not None and (g["bis"] is None or int(bis) > g["bis"]):
+                g["bis"] = int(bis)
+            g["felder"].update(k for k in s if k not in ("startdate", "enddate"))
+        _LOGGER.debug(
+            "get %s (%s-%s): %d Abschnitte, Geräte: %s",
+            art,
+            start,
+            ende,
+            len(serie),
+            {
+                f"{m!r}/{mid!r}": {**g, "felder": sorted(g["felder"])}
+                for (m, mid), g in gruppen.items()
+            }
+            or "keine",
+        )
 
     async def _tag(self) -> dict[str, Any]:
         """Heutiger Tagesverlauf (Puls, SpO2, HRV, Schritte) und Tageswerte (Pulszonen)."""
