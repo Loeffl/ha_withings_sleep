@@ -1,30 +1,34 @@
-# Withings Schlafverlauf
+# Withings Sleep History
 
-Home-Assistant-Integration, die Daten von Withings holt, die die offizielle Integration nicht liefert.
+> ⚠️ **Note:** I built this project with AI assistance (Claude) for my own use and share it in case it's useful to someone. It is tailored to my setup and not widely tested. I provide little to no support and may not respond to issues or pull requests. Use at your own risk.
 
-**Schlaf, getrennt nach Gerät** (Schlafmatte und Uhr):
-- `sensor.withings_schlafverlauf` (Matte) und `sensor.withings_schlafverlauf_uhr`
-- Zustand = Aufstehzeit der letzten Nacht dieses Geräts
-- Attribute: Abschnitte mit Uhrzeit und Phase (wach, leicht, tief, REM), Minuten je Phase,
-  Schlafwert, Zusammenfassung der Nacht sowie Kurven für Puls, Atmung, Schnarchen und HRV
-  (5-Minuten-Werte)
+Home Assistant integration that fetches data from Withings that the official integration does not provide.
 
-**Tagesverlauf der Uhr** (heute ab Mitternacht):
-- `sensor.withings_puls_heute`: letzter Puls, Verlauf, min/max/Mittel, Tageswerte mit Pulszonen
-- `sensor.withings_blutsauerstoff_heute`: letzte automatische SpO2-Messung und Verlauf
-- `sensor.withings_hrv_heute`: letzte HRV-Messung (RMSSD) und Verlauf
-- `sensor.withings_schritte_pro_stunde`: Schritte heute, je Stunde in den Attributen
+Entity names and attribute keys are in German (e.g. `sensor.withings_schlafverlauf`, `verlauf`).
 
-**Körperwerte der Waage** (seit 0.3.0):
-- `sensor.withings_korper`: letztes Gewicht
-- Attribute: letzte Werte für Gewicht, Fett (kg), Fettanteil, Muskeln, Knochen, Wasser,
-  fettfreie Masse, Zeit der Wiegung, `trend_30_tage` (Veränderung gegenüber der letzten
-  Wiegung vor 30 Tagen) und `verlauf` (alle Wiegungen der letzten 400 Tage)
-- Braucht die Berechtigung `user.metrics`. Nach dem Update von 0.2.0 fragt HA einmal nach einer
-  neuen Anmeldung bei Withings.
+**Sleep, separated by device** (sleep mat and watch):
+- `sensor.withings_schlafverlauf` (mat) and `sensor.withings_schlafverlauf_uhr` (watch)
+- State = wake-up time of the last night recorded by that device
+- Attributes: segments with time and phase (awake, light, deep, REM), minutes per phase,
+  sleep score, a summary of the night, and curves for heart rate, breathing, snoring and HRV
+  (5-minute values)
 
-Abruf alle 15 Minuten. Die langen Listen werden nicht in die HA-Datenbank geschrieben.
+**Daily history of the watch** (today, starting at midnight):
+- `sensor.withings_puls_heute`: latest heart rate, history, min/max/mean, daily values with heart rate zones
+- `sensor.withings_blutsauerstoff_heute`: latest automatic SpO2 measurement and history
+- `sensor.withings_hrv_heute`: latest HRV measurement (RMSSD) and history
+- `sensor.withings_schritte_pro_stunde`: steps today, per hour in the attributes
 
-Einrichtung: Withings-Entwickler-App mit Weiterleitungsadresse
-`https://my.home-assistant.io/redirect/oauth` anlegen, Integration über HACS installieren,
-HA neu starten, Integration hinzufügen und Client-ID/Secret eintragen.
+**Body measurements from the scale** (since 0.3.0):
+- `sensor.withings_korper`: latest weight
+- Attributes: latest values for weight, fat mass (kg), fat percentage, muscle, bone, water,
+  fat-free mass, time of the weigh-in, `trend_30_tage` (change compared to the last
+  weigh-in 30 days ago) and `verlauf` (all weigh-ins of the last 400 days)
+- Requires the `user.metrics` permission. After updating from 0.2.0, HA asks once for a
+  new login at Withings.
+
+Data is polled every 15 minutes. The long lists are not written to the HA database.
+
+Setup: create a Withings developer app with the redirect URI
+`https://my.home-assistant.io/redirect/oauth`, install the integration via HACS,
+restart HA, add the integration and enter the client ID/secret.
