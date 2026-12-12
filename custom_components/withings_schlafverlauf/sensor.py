@@ -35,7 +35,7 @@ async def async_setup_entry(
             TagesSensor(c, entry, "hrv", "hrv_heute", "Withings HRV heute", UnitOfTime.MILLISECONDS, "mdi:heart-flash"),
             SchritteSensor(c, entry),
             KoerperSensor(c, entry),
-            EkgPulsSensor(c, entry),
+            PulsMessungSensor(c, entry),
             Vo2maxSensor(c, entry),
         ]
     )
@@ -227,35 +227,37 @@ class _HerzBasis(CoordinatorEntity[SchlafCoordinator], SensorEntity):
         return (self.coordinator.data or {}).get("herz") or {}
 
 
-class EkgPulsSensor(_HerzBasis):
-    """Puls der letzten EKG-Aufnahme; alle Aufnahmen der letzten 7 Tage in den Attributen."""
+class PulsMessungSensor(_HerzBasis):
+    """Letzte bewusste Pulsmessung der Uhr (Getmeas Typ 11, z. B. beim EKG).
+
+    Zustand = Puls der neuesten Messung; alle Messungen der letzten 60 Tage und die
+    EKG-Aufnahmen (Heart v2 - List, falls Withings welche liefert) in den Attributen.
+    """
 
     _attr_icon = "mdi:heart-pulse"
     _attr_native_unit_of_measurement = "bpm"
-    _unrecorded_attributes = frozenset({"aufnahmen", "pulsmessungen"})
+    _unrecorded_attributes = frozenset({"messungen", "ekg"})
 
     def __init__(self, coordinator: SchlafCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_name = "Withings EKG Puls"
-        self._attr_unique_id = f"{entry.unique_id}_ekg_puls"
+        self._attr_name = "Withings Puls Einzelmessung"
+        self._attr_unique_id = f"{entry.unique_id}_puls_einzelmessung"
 
     @property
-    def native_value(self) -> int | None:
-        ekg = self._herz().get("ekg") or []
-        return ekg[-1]["puls"] if ekg else None
+    def native_value(self) -> float | None:
+        werte = self._herz().get("puls") or []
+        return werte[-1][1] if werte else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         herz = self._herz()
-        ekg = herz.get("ekg") or []
+        werte = herz.get("puls") or []
         attribute: dict[str, Any] = {
-            "aufnahmen": [[e["zeit"], e["puls"]] for e in ekg],
-            # Puls-Einzelmessungen aus Getmeas (Typ 11) – zum Prüfen, ob dort etwas ankommt
-            "pulsmessungen": herz.get("puls") or [],
+            "messungen": werte,
+            "ekg": [[e["zeit"], e["puls"], e["afib"]] for e in herz.get("ekg") or []],
         }
-        if ekg:
-            attribute["zeit"] = _iso(ekg[-1]["zeit"])
-            attribute["afib"] = ekg[-1]["afib"]
+        if werte:
+            attribute["zeit"] = _iso(werte[-1][0])
         return attribute
 
 
