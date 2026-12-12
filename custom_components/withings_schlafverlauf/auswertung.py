@@ -242,3 +242,55 @@ def koerper_trend(
             continue
         ergebnis[name] = round(mit[-1][name] - vorher[-1][name], 2)
     return ergebnis
+
+
+def ekg_aufnahmen(serie: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """EKG-Aufnahmen [{zeit, puls, afib, model}] aus Heart v2 - List, älteste zuerst.
+
+    Der Puls steht je nach Gerät als Zahl oder als {"value": ...} in "heart_rate".
+    """
+    ergebnis: list[dict[str, Any]] = []
+    for s in serie:
+        zeit = _int(s.get("timestamp"))
+        puls = s.get("heart_rate")
+        if isinstance(puls, dict):
+            puls = puls.get("value")
+        try:
+            puls = round(float(puls))
+        except (TypeError, ValueError):
+            continue
+        if zeit is None or not 20 <= puls <= 250:
+            continue
+        ergebnis.append(
+            {
+                "zeit": zeit,
+                "puls": puls,
+                "afib": _int((s.get("ecg") or {}).get("afib")),
+                "model": s.get("model"),
+            }
+        )
+    return sorted(ergebnis, key=lambda e: e["zeit"])
+
+
+def einzelmessungen(
+    gruppen: Iterable[dict[str, Any]], typen: dict[int, str]
+) -> dict[str, list[list[float]]]:
+    """Einzelmessungen je Typ als [[zeit, wert], ...] aus Getmeas, älteste zuerst."""
+    ergebnis: dict[str, list[list[float]]] = {name: [] for name in typen.values()}
+    for gruppe in gruppen:
+        if _int(gruppe.get("category")) != 1:
+            continue
+        zeit = _int(gruppe.get("date"))
+        if zeit is None:
+            continue
+        for m in gruppe.get("measures", []):
+            name = typen.get(_int(m.get("type")))
+            if name is None:
+                continue
+            try:
+                ergebnis[name].append([zeit, round(float(m["value"]) * 10 ** int(m["unit"]), 1)])
+            except (KeyError, TypeError, ValueError):
+                continue
+    for liste in ergebnis.values():
+        liste.sort(key=lambda p: p[0])
+    return ergebnis

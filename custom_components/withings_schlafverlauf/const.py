@@ -6,6 +6,13 @@ AUTHORIZE_URL = "https://account.withings.com/oauth2_user/authorize2"
 TOKEN_URL = "https://wbsapi.withings.net/v2/oauth2"
 SLEEP_URL = "https://wbsapi.withings.net/v2/sleep"
 MEASURE_URL = "https://wbsapi.withings.net/v2/measure"
+HEART_URL = "https://wbsapi.withings.net/v2/heart"
+
+# EKG-Aufnahmen der Uhr (Heart v2 - List): so weit zurück laden (Tage)
+EKG_TAGE = 7
+# Einzelmessungen aus Measure - Getmeas: 11 = Puls, 54 = VO2max
+HERZ_TYPEN = {11: "puls", 54: "vo2max"}
+HERZ_TAGE = 60
 
 SCOPE = "user.activity,user.metrics"
 

@@ -16,6 +16,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .auswertung import (
+    einzelmessungen,
+    ekg_aufnahmen,
     koerper_messungen,
     koerper_verlauf,
     nacht_auswerten,
@@ -26,6 +28,10 @@ from .auswertung import (
 from .const import (
     ACTIVITY_FIELDS,
     DOMAIN,
+    EKG_TAGE,
+    HEART_URL,
+    HERZ_TAGE,
+    HERZ_TYPEN,
     INTRADAY_FIELDS,
     KOERPER_TAGE,
     KOERPER_TYPEN,
@@ -210,6 +216,44 @@ class SchlafCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._koerper = {k: v for k, v in self._koerper.items() if v["zeit"] >= grenze}
         self._koerper_stand = jetzt
 
+    async def _herz(self) -> dict[str, Any]:
+        """EKG-Aufnahmen der Uhr (mit Puls) und Einzelmessungen Puls/VO2max.
+
+        Beide Abrufe sind unabhängig: schlägt einer fehl (z. B. fehlende Berechtigung),
+        wird nur gewarnt und der Rest läuft weiter.
+        """
+        jetzt = int(time.time())
+        ergebnis: dict[str, Any] = {"ekg": [], "puls": [], "vo2max": []}
+
+        try:
+            antwort = await self._api(
+                HEART_URL, "list", {"startdate": jetzt - EKG_TAGE * 86400, "enddate": jetzt}
+            )
+            serie = antwort.get("series") or []
+            _LOGGER.debug("heart list: %d Aufnahmen, erste: %s", len(serie), serie[:2])
+            ergebnis["ekg"] = ekg_aufnahmen(serie)
+        except UpdateFailed as err:
+            _LOGGER.warning("Withings: EKG-Liste nicht abrufbar: %s", err)
+
+        try:
+            antwort = await self._api(
+                MEASURE_URL,
+                "getmeas",
+                {
+                    "meastypes": ",".join(str(t) for t in HERZ_TYPEN),
+                    "category": 1,
+                    "startdate": jetzt - HERZ_TAGE * 86400,
+                    "enddate": jetzt,
+                },
+            )
+            gruppen = antwort.get("measuregrps") or []
+            _LOGGER.debug("getmeas Puls/VO2max: %d Gruppen, erste: %s", len(gruppen), gruppen[:3])
+            ergebnis.update(einzelmessungen(gruppen, HERZ_TYPEN))
+        except UpdateFailed as err:
+            _LOGGER.warning("Withings: Puls-/VO2max-Messungen nicht abrufbar: %s", err)
+
+        return ergebnis
+
     async def _async_update_data(self) -> dict[str, Any]:
         alt = self.data or {}
         fehler: list[str] = []
@@ -226,16 +270,18 @@ class SchlafCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             tag = alt.get("tag")
 
         koerper = alt.get("koerper")
+        herz = alt.get("herz")
         if self.hat_waagen_recht():
             try:
                 await self._koerper_laden()
                 koerper = koerper_verlauf(self._koerper)
             except UpdateFailed as err:
                 fehler.append(str(err))
+            herz = await self._herz()
 
         if fehler and not self._naechte and not tag:
             raise UpdateFailed("; ".join(fehler))
         for meldung in fehler:
             _LOGGER.warning("Withings: %s", meldung)
 
-        return {"naechte": dict(self._naechte), "tag": tag, "koerper": koerper}
+        return {"naechte": dict(self._naechte), "tag": tag, "koerper": koerper, "herz": herz}

@@ -35,6 +35,8 @@ async def async_setup_entry(
             TagesSensor(c, entry, "hrv", "hrv_heute", "Withings HRV heute", UnitOfTime.MILLISECONDS, "mdi:heart-flash"),
             SchritteSensor(c, entry),
             KoerperSensor(c, entry),
+            EkgPulsSensor(c, entry),
+            Vo2maxSensor(c, entry),
         ]
     )
 
@@ -216,3 +218,66 @@ class KoerperSensor(CoordinatorEntity[SchlafCoordinator], SensorEntity):
             [m["zeit"], m.get("gewicht"), m.get("fett"), m.get("muskeln")] for m in verlauf
         ]
         return attribute
+
+
+class _HerzBasis(CoordinatorEntity[SchlafCoordinator], SensorEntity):
+    """Gemeinsames für EKG-Puls und VO2max (Daten aus coordinator.data["herz"])."""
+
+    def _herz(self) -> dict[str, Any]:
+        return (self.coordinator.data or {}).get("herz") or {}
+
+
+class EkgPulsSensor(_HerzBasis):
+    """Puls der letzten EKG-Aufnahme; alle Aufnahmen der letzten 7 Tage in den Attributen."""
+
+    _attr_icon = "mdi:heart-pulse"
+    _attr_native_unit_of_measurement = "bpm"
+    _unrecorded_attributes = frozenset({"aufnahmen", "pulsmessungen"})
+
+    def __init__(self, coordinator: SchlafCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_name = "Withings EKG Puls"
+        self._attr_unique_id = f"{entry.unique_id}_ekg_puls"
+
+    @property
+    def native_value(self) -> int | None:
+        ekg = self._herz().get("ekg") or []
+        return ekg[-1]["puls"] if ekg else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        herz = self._herz()
+        ekg = herz.get("ekg") or []
+        attribute: dict[str, Any] = {
+            "aufnahmen": [[e["zeit"], e["puls"]] for e in ekg],
+            # Puls-Einzelmessungen aus Getmeas (Typ 11) – zum Prüfen, ob dort etwas ankommt
+            "pulsmessungen": herz.get("puls") or [],
+        }
+        if ekg:
+            attribute["zeit"] = _iso(ekg[-1]["zeit"])
+            attribute["afib"] = ekg[-1]["afib"]
+        return attribute
+
+
+class Vo2maxSensor(_HerzBasis):
+    """Letzter VO2max-Wert von Withings (Gehen/Laufen mit Connected GPS)."""
+
+    _attr_icon = "mdi:lungs"
+    _attr_native_unit_of_measurement = "mL/kg/min"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"verlauf"})
+
+    def __init__(self, coordinator: SchlafCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_name = "Withings VO2max"
+        self._attr_unique_id = f"{entry.unique_id}_vo2max"
+
+    @property
+    def native_value(self) -> float | None:
+        werte = self._herz().get("vo2max") or []
+        return werte[-1][1] if werte else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        werte = self._herz().get("vo2max") or []
+        return {"zeit": _iso(werte[-1][0]), "verlauf": werte} if werte else {}

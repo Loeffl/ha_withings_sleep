@@ -27,6 +27,15 @@ Entity names and attribute keys are in German (e.g. `sensor.withings_schlafverla
 - Requires the `user.metrics` permission. After updating from 0.2.0, HA asks once for a
   new login at Withings.
 
+**Heart: ECG and VO2max** (since 0.4.0, experimental, needs `user.metrics`):
+- `sensor.withings_ekg_puls`: heart rate of the latest ECG recording of the watch
+- Attributes: `zeit`, `afib`, `aufnahmen` (all ECG recordings of the last 7 days as
+  `[time, bpm]`) and `pulsmessungen` (single heart rate measurements, type 11, if Withings
+  provides any)
+- `sensor.withings_vo2max`: latest VO2max value (Withings computes it after walks/runs with
+  Connected GPS), history in `verlauf`
+- If Withings refuses one of these requests, only a warning is logged; the other sensors keep working.
+
 Data is polled every 15 minutes. The long lists are not written to the HA database.
 
 Setup: create a Withings developer app with the redirect URI
